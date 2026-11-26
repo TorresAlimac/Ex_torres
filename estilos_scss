@@ -1,0 +1,10 @@
+
+/*-- scss:defaults --*/
+
+$primary: #DEB887;
+$link-color: #9757A3;
+$body-bg: #8B7355;
+$body-color: #000000;
+$headings-color: #8B4513;
+$font-family-sans-serif: "Arial", sans-serif;
+

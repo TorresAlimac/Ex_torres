@@ -1,0 +1,200 @@
+---
+title: "Examen_Torres"
+author: "Torres Rojas Camila"
+date: "2026-11-26"
+lang: es
+output-file: index.html
+---
+
+# Examen Versión B
+
+## 1. Importación y exploración de datos 
+
+```{r}
+# Cargamos las tablas
+conteo_miel <-  data.table::fread("conteos_filo_miel_bacterias.tsv")
+meta_miel <-  data.table::fread("metadata_miel_examen.csv")
+
+#Para ver las dimensiones de las tablas y los cat para no confundir una con otra
+dim(conteo_miel)
+dim(meta_miel)
+
+# Para ver los nombres de las columnas
+names(conteo_miel)
+names(meta_miel)
+
+# Contar las muestras por especie de abeja
+meta_miel %>%
+  count(species)
+
+# Comprobar si existen valores faltantes
+anyNA(meta_miel)
+
+# Contar los valores faltantes por columna
+colSums(is.na(meta_miel))
+```
+
+La tabla de conteo_miel tiene 867 observaciones(filas) y 3 variables (columnas) 
+La tabla de meta_miel tiene 17 observaciones(filas) y 14 variables (columnas), tiene datos faltantes en la columna de Total_sugar 
+
+## 2. Integración y abundancia relativa
+
+```{r}
+# Cargamos las librerías 
+library(dplyr)
+library(readr)
+library(tidyr)
+
+# Unir las tablas mediante el identificador de cada muestra
+datos_miel <- conteo_miel %>%
+  left_join(
+    meta_miel,
+    by = "sample_id"
+  )
+
+# Mostrar la tabla integrada
+head(datos_miel)
+
+# Agrupar los conteos por muestra y filo
+abundancias <- datos_miel %>%
+  group_by(sample_id, species, filo) %>%
+  summarise(conteo = sum(conteo), .groups = "drop")
+
+# Calcular la abundancia relativa de cada filo por muestra
+abundancias <- abundancias %>%
+  group_by(sample_id) %>%
+  mutate(abundancia_relativa = conteo / sum(conteo)) %>%
+  ungroup()
+
+# Mostrar las abundancias relativas
+head(abundancias)
+
+# Comprobar que las abundancias sumen 1 por muestra
+abundancias %>%
+  group_by(sample_id) %>%
+  summarise(
+    total = sum(abundancia_relativa),
+    .groups = "drop"
+  )
+
+```
+
+
+## 3. Figura 1: los 10 filos más abundantes 
+
+```{r, fig.height=8, fig.width=12}
+
+library(ggplot2)
+
+# Calcular la abundancia relativa promedio de cada filo
+promedios_filos <- abundancias %>%
+  group_by(filo) %>%
+  summarise(
+    promedio = mean(abundancia_relativa),
+    .groups = "drop"
+  )
+
+# Ordenar de mayor a menor y seleccionar los primeros 10
+top10 <- promedios_filos %>%
+  arrange(desc(promedio)) %>%
+  slice_head(n = 10)
+
+# Mostrar los diez filos más abundantes
+top10
+
+# Construir la gráfica del top 10
+ggplot(
+  top10,
+  aes(x = reorder(filo, promedio), y = promedio)
+) +
+  geom_col(fill = "#0078A0") +
+  coord_flip() +
+  scale_y_continuous(
+    labels = function(x) paste0(round(100 * x), "%")
+  ) +
+  labs(
+    title = "Los 10 filos más abundantes",
+    x = "Filo",
+    y = "Abundancia relativa promedio"
+  ) +
+  theme_minimal(base_size = 12)
+```
+
+
+## 4. Figura 2: composición bacteriana por muestra 
+
+```{r, fig.height=8, fig.width=12}
+# Agrupar los filos con abundancia menor al 5 %
+filos_5 <- abundancias %>%
+  mutate(
+    taxon_final = if_else(
+      abundancia_relativa < 0.05,
+      "Filos < 5%",
+      filo
+    )
+  )
+
+# Sumar las abundancias de los filos agrupados
+filos_5 <- filos_5 %>%
+  group_by(sample_id, species, taxon_final) %>%
+  summarise(
+    abundancia_relativa = sum(abundancia_relativa),
+    .groups = "drop"
+  )
+
+# Mostrar la tabla obtenida
+head(filos_5)
+
+# Comprobar que cada muestra sume 1
+filos_5 %>%
+  group_by(sample_id) %>%
+  summarise(
+    total = sum(abundancia_relativa),
+    .groups = "drop"
+  )
+
+# Definir la paleta de colores
+phylum_colors_rel <- c(
+  "Bacillota" = "#0078A0",
+  "Pseudomonadota" = "#499878",
+  "Filos < 5%" = "#778899"
+)
+
+# Construir la gráfica de barras apiladas
+ggplot(
+  filos_5,
+  aes(
+    x = sample_id,
+    y = abundancia_relativa,
+    fill = taxon_final
+  )
+) +
+  geom_col() +
+  scale_fill_manual(values = phylum_colors_rel) +
+  facet_wrap(~ species, scales = "free_x") +
+  scale_y_continuous(
+    labels = function(x) paste0(round(100 * x), "%")
+  ) +
+  labs(
+    title = "Composición bacteriana por muestra",
+    x = "Muestra",
+    y = "Abundancia relativa",
+    fill = "Filo"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    axis.text.x = element_text(angle = 90, hjust = 1, size = 7),
+    legend.position = "bottom"
+  )
+```
+
+
+## 5. Interpretación
+
++ ¿Cuál es el filo con mayor abundancia relativa promedio?
+
+Bacillota por mucho, tiene un 80% de abundancia promedio 
+
++ ¿Qué diferencias o similitudes observas en la composición de las muestras de las dos especies de abejas? Describe lo observado sin atribuir causalidad.
+
+En ambas especies predomina Bacillota, aunque en Melipona beecheii presenta una mayor abundancia relativa promedio. Por otro lado, Scaptotrigona mexicana presenta una mayor proporción promedio de Pseudomonadota. Estas diferencias son descriptivas y no necesariamente se deben a la especie de abeja
